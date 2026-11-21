@@ -118,6 +118,44 @@ def test_forged_tampered_stale_or_unsigned_requests_are_refused(ours, remote, tm
     assert ours.follower_count() == 0
 
 
+def test_signed_requests_cannot_be_replayed_here_or_from_another_server(ours, remote, tmp_path):
+    network = Network(remote)
+    headers, body = signed_follow(remote, ours)
+    assert ours.handle_inbox("/ap/inbox", headers, body, network)[0] == 202
+
+    # Alice's Undo, signed for another community's inbox at the same path.
+    other = Fediverse(AnnouncementStorage(tmp_path / "other.db"), "https://othertown.org")
+    undo = {
+        "id": f"{remote.actor_id}/undo/1",
+        "type": "Undo",
+        "actor": remote.actor_id,
+        "object": {"type": "Follow", "actor": remote.actor_id, "object": other.actor_id},
+    }
+    body = json.dumps(undo).encode()
+    headers = remote.sign("POST", f"{other.base_url}/ap/inbox", body)
+    status, message = ours.handle_inbox("/ap/inbox", headers, body, network)
+    assert (status, message) == (401, "The request was signed for another server.")
+
+    # Even when re-signed for this server, an Undo of a Follow of someone else is ignored.
+    headers = remote.sign("POST", f"{ours.base_url}/ap/inbox", body)
+    assert ours.handle_inbox("/ap/inbox", headers, body, network) == (202, "Ignored.")
+    assert ours.follower_count() == 1
+
+    # Replaying a request that was already processed does nothing.
+    undo = {**undo, "id": f"{remote.actor_id}/undo/2", "object": {**undo["object"]}}
+    undo["object"]["object"] = ours.actor_id
+    body = json.dumps(undo).encode()
+    headers = remote.sign("POST", f"{ours.base_url}/ap/inbox", body)
+    assert ours.handle_inbox("/ap/inbox", headers, body, network)[0] == 202
+    assert ours.follower_count() == 0
+    follow_headers, follow_body = signed_follow(remote, ours)
+    assert ours.handle_inbox("/ap/inbox", follow_headers, follow_body, network) == (
+        202,
+        "Already processed.",
+    )
+    assert ours.follower_count() == 0
+
+
 def test_signing_key_document_must_identify_the_fetched_actor(ours, remote):
     victim_id = "https://social.example/users/victim"
     activity = {"type": "Follow", "actor": victim_id, "object": ours.actor_id}

@@ -65,6 +65,10 @@ def _is_actor_endpoint(actor_id: Any, endpoint: Any) -> bool:
         return False
 
 
+def _normal_host(value: str) -> str:
+    return value.strip().lower().removesuffix(":443")
+
+
 class SignatureError(ValueError):
     """An inbox request whose signature could not be verified."""
 
@@ -87,6 +91,14 @@ class Fediverse:
                     inbox TEXT NOT NULL,
                     shared_inbox TEXT,
                     followed_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS ap_seen_activities (
+                    activity_id TEXT PRIMARY KEY,
+                    seen_at TEXT NOT NULL
                 )
                 """
             )
@@ -294,6 +306,10 @@ class Fediverse:
             raise SignatureError("Missing or invalid Date header.") from exc
         if abs(datetime.now(timezone.utc) - sent) > MAX_CLOCK_SKEW:
             raise SignatureError("The request is too old.")
+        # A request signed for another server, such as another instance of this stack with
+        # the same inbox path, must not be replayable here.
+        if _normal_host(lowered.get("host", "")) != _normal_host(urlsplit(self.base_url).netloc):
+            raise SignatureError("The request was signed for another server.")
         expected_digest = "SHA-256=" + base64.b64encode(hashlib.sha256(body).digest()).decode()
         if lowered.get("digest") != expected_digest:
             raise SignatureError("The body does not match its digest.")
@@ -346,6 +362,10 @@ class Fediverse:
         if activity.get("actor") != actor.get("id"):
             return 401, "The activity's actor did not sign it."
 
+        activity_id = activity.get("id")
+        if isinstance(activity_id, str) and not self._first_sighting(activity_id):
+            return 202, "Already processed."
+
         kind = activity.get("type")
         target = activity.get("object")
         if kind == "Follow" and target == self.actor_id:
@@ -366,13 +386,37 @@ class Fediverse:
             }
             self.deliver(inbox, accept, transport)
             return 202, "Followed."
-        if kind == "Undo" and isinstance(target, dict) and target.get("type") == "Follow":
+        if (
+            kind == "Undo"
+            and isinstance(target, dict)
+            and target.get("type") == "Follow"
+            and target.get("object") == self.actor_id
+            and target.get("actor", actor["id"]) == actor["id"]
+        ):
             self.remove_follower(actor["id"])
             return 202, "Unfollowed."
         if kind == "Delete" and target == actor.get("id"):
             self.remove_follower(actor["id"])
             return 202, "Removed."
         return 202, "Ignored."
+
+    def _first_sighting(self, activity_id: str) -> bool:
+        """Record a verified activity's ID; False when it was already seen (a replay).
+
+        IDs are kept for twice the accepted clock skew: older signed requests are refused
+        by their Date header anyway.
+        """
+        now = datetime.now(timezone.utc)
+        with self.storage._get_connection() as conn:
+            conn.execute(
+                "DELETE FROM ap_seen_activities WHERE seen_at < ?",
+                ((now - 2 * MAX_CLOCK_SKEW).isoformat(),),
+            )
+            inserted = conn.execute(
+                "INSERT OR IGNORE INTO ap_seen_activities (activity_id, seen_at) VALUES (?, ?)",
+                (activity_id[:2048], now.isoformat()),
+            )
+            return inserted.rowcount == 1
 
     def deliver(self, inbox: str, activity: dict, transport: http.Transport) -> tuple[int, Any]:
         body = json.dumps(activity).encode()
