@@ -80,6 +80,10 @@ def run_install(
         print("[ERROR] Failed to create or inspect Docker network 'proxy_net'.")
         return 1
     print("      Network 'proxy_net' is ready.")
+    if not docker.ensure_network("matrix_ingress"):
+        print("[ERROR] Failed to create or inspect Docker network 'matrix_ingress'.")
+        return 1
+    print("      Network 'matrix_ingress' is ready.")
     if not docker.ensure_network("bridge_net"):
         print("[ERROR] Failed to create or inspect Docker network 'bridge_net'.")
         return 1

@@ -8,11 +8,14 @@
     - "{{ project_root | default('/opt/community-stack') }}/data/caddy/data"
     - "{{ project_root | default('/opt/community-stack') }}/data/caddy/config"
 
-- name: Create proxy_net external Docker network if not exists
+- name: Create the external Docker networks Caddy uses if they do not exist
   community.docker.docker_network:
-    name: proxy_net
+    name: "{{ item }}"
     driver: bridge
     state: present
+  loop:
+    - proxy_net
+    - matrix_ingress
 
 - name: Ensure generated Vikunja Caddy route directory exists
   ansible.builtin.file:

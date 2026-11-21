@@ -208,6 +208,10 @@ sudo -n install -d -m 0755 -o "$container_uid" -g "$container_gid" \
     "$project_dir/data/landing/connect" "$project_dir/data/landing/continuity"
 
 docker_cmd=(sudo -n docker)
+# Caddy, the console and Synapse share this network; it must exist before they start.
+if ! "${docker_cmd[@]}" network inspect matrix_ingress >/dev/null 2>&1; then
+    "${docker_cmd[@]}" network create matrix_ingress >/dev/null
+fi
 compose_shell='cd "$1" && shift && exec "$@"'
 compose_app=(sudo -n sh -c "$compose_shell" sh "$project_dir" docker compose --env-file .env -f services/announcements/docker-compose.yml)
 compose_proxy=(sudo -n sh -c "$compose_shell" sh "$project_dir" docker compose --env-file .env -f services/proxy/docker-compose.yml)

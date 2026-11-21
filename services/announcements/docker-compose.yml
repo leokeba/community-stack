@@ -26,6 +26,7 @@ services:
       - ../../data/agent/run:/run/community-stack-agent
     networks:
       - proxy_net
+      - matrix_ingress
       - announcements_internal
       - signal_net
     read_only: true
@@ -50,6 +51,8 @@ services:
 
 networks:
   proxy_net:
+    external: true
+  matrix_ingress:
     external: true
   announcements_internal:
     internal: true

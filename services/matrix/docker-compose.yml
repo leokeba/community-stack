@@ -30,7 +30,9 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      proxy_net:
+      # Not on proxy_net: Synapse trusts X-Forwarded-For, so only Caddy and the console,
+      # and the Matrix appservices on bridge_net, may reach it directly.
+      matrix_ingress:
       matrix_internal:
       bridge_net:
         aliases:
@@ -43,7 +45,7 @@ services:
       start_period: 30s
 
 networks:
-  proxy_net:
+  matrix_ingress:
     external: true
   matrix_internal:
     name: matrix_internal

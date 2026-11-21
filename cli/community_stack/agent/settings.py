@@ -228,8 +228,8 @@ def set_service(context, service: str, running: bool) -> None:
     route_path = context.project_dir / "data" / "proxy" / f"{service}.caddy"
     previous_route = _read_route(route_path) if spec.routed else None
     if running:
-        if not docker.ensure_network("proxy_net"):
-            raise SettingsError("Docker could not create the proxy network.")
+        if not docker.ensure_network("proxy_net") or not docker.ensure_network("matrix_ingress"):
+            raise SettingsError("Docker could not create the proxy networks.")
         if spec.uses_bridge_net and not docker.ensure_network("bridge_net"):
             raise SettingsError("Docker could not create the isolated Matrix appservice network.")
     if running or spec.routed:

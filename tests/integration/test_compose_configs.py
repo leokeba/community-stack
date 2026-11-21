@@ -260,3 +260,33 @@ def test_element_uses_the_generated_config_and_caddy_gets_domains():
         "../../data/proxy/librebooking.caddy:/etc/caddy/librebooking.caddy:ro" in caddy["volumes"]
     )
     assert "../../data/proxy/field_map.caddy:/etc/caddy/field_map.caddy:ro" in caddy["volumes"]
+
+
+def test_only_caddy_and_the_console_share_a_network_with_synapse_besides_appservices():
+    """Synapse trusts X-Forwarded-For, so other containers must not reach it to forge it."""
+    members: dict[str, set[str]] = {}
+    for path in Path("services").glob("*/docker-compose.yml"):
+        compose = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for name, service in compose.get("services", {}).items():
+            networks = service.get("networks") or []
+            for network in networks if isinstance(networks, list) else networks.keys():
+                members.setdefault(network, set()).add(f"{path.parent.name}/{name}")
+
+    assert members["matrix_ingress"] == {
+        "proxy/caddy",
+        "announcements/announcements",
+        "matrix/synapse",
+    }
+    synapse_networks = set(
+        yaml.safe_load(Path("services/matrix/docker-compose.yml").read_text())["services"][
+            "synapse"
+        ]["networks"]
+    )
+    assert synapse_networks == {"matrix_ingress", "matrix_internal", "bridge_net"}
+    # Everyone else on bridge_net is a Matrix appservice or the Safe Mode bot.
+    assert members["bridge_net"] - {"matrix/synapse"} <= {
+        "whatsapp_bridge/whatsapp_bridge",
+        "signal_bridge/signal_bridge",
+        "meta_bridge/meta_bridge",
+        "safemode/safemode",
+    }

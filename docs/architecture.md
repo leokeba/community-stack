@@ -50,7 +50,7 @@ Services are packaged as independent Docker Compose modules coordinated by the C
         |       |      \
         |       |       \
         v       v        v
-   [Landing] [Element] [Synapse Matrix]
+   [Landing] [Element] [Synapse Matrix] (matrix_ingress, not proxy_net)
                             | (matrix_internal network)
                             v
                        [PostgreSQL]
@@ -61,9 +61,10 @@ Services are packaged as independent Docker Compose modules coordinated by the C
   [Caddy] <--- proxy_net ---> [Field Map] ---> (field_map_internal) [PostGIS]
 ```
 
-- **`proxy_net` (Bridge):** Connects Caddy to the HTTP ports of Landing Page, Element Web, Announcements API, and Synapse client endpoints.
+- **`proxy_net` (Bridge):** Connects Caddy to the HTTP ports of the Landing Page, Element Web, the Announcements console and the optional web apps. Synapse is not on it.
+- **`matrix_ingress` (Bridge):** Connects only Caddy, the Announcements console and Synapse. Synapse trusts the `X-Forwarded-For` header (`x_forwarded: true`), so the optional web apps on `proxy_net` must not reach it directly, or they could forge client addresses and get around its per-address limits. The Matrix appservices on `bridge_net` can still reach it.
 - **`matrix_internal` (Internal Bridge, `internal: true`):** Connects Synapse to PostgreSQL. No external internet or host port mapping.
-- **`bridge_net` (Dedicated Bridge):** Connects only Synapse and mautrix-whatsapp. It is not attached to public ingress; the bridge still needs outbound internet access.
+- **`bridge_net` (Dedicated Bridge):** Connects only Synapse, the Matrix bridges and the Safe Mode bot. It is not attached to public ingress; the bridge still needs outbound internet access.
 - **`vikunja_internal` (Internal Bridge, `internal: true`):** Connects Vikunja to its dedicated PostgreSQL database. The database is never attached to ingress or published on the host. Vikunja itself is an independent optional Compose project.
 - **`facilmap_internal` (Internal Bridge, `internal: true`):** Connects FacilMap to its dedicated MariaDB database. Only the app joins `proxy_net`; neither service publishes a host port. FacilMap is an independent optional Compose project.
 - **`librebooking_internal` (Internal Bridge, `internal: true`):** Connects LibreBooking to its dedicated MariaDB database. Only the app joins `proxy_net`; neither service publishes a host port. LibreBooking is an independent optional Compose project.

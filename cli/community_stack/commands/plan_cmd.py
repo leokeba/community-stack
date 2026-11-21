@@ -90,6 +90,7 @@ def run_plan(
 
     print("\n--- INTERNAL NETWORKS ---")
     print("  - proxy_net:       Connects Caddy ingress to public HTTP endpoints")
+    print("  - matrix_ingress:  Connects Caddy and the console to Synapse, and nothing else")
     print(
         "  - matrix_internal: Isolated network between Synapse and PostgreSQL (no external access)"
     )
