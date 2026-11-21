@@ -297,17 +297,22 @@ class MatrixMirror:
     def _power(self, room_id: str, user: str) -> float:
         create = self._room_create_cache.get(room_id)
         if create is None:
+            # Without format=event, Synapse returns only the content, which lacks the sender:
+            # the creator of a version 12 room.
             status, event = self._call(
                 "GET",
-                f"/_matrix/client/v3/rooms/{quote(room_id, safe='')}/state/m.room.create",
+                f"/_matrix/client/v3/rooms/{quote(room_id, safe='')}/state/m.room.create"
+                "?format=event",
             )
             if status == 200 and isinstance(event, dict):
-                create = event
+                create = event if isinstance(event.get("content"), dict) else {"content": event}
                 self._room_create_cache[room_id] = create
-        content = (create or {}).get("content") or {}
+        create = create or {}
+        content = create.get("content") or {}
         creators = {create.get("sender"), content.get("creator")} | set(
             content.get("additional_creators") or []
         )
+        creators.discard(None)
         if str(content.get("room_version", "1")) == "12" and user in creators:
             return float("inf")
 

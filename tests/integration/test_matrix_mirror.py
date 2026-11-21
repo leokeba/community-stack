@@ -39,12 +39,17 @@ class Homeserver:
         if "/join/" in path:
             alias = path.rsplit("/", 1)[-1]
             return 200, {"room_id": ANNOUNCEMENTS_ROOM if "announcements" in alias else ROOM}
-        if path.endswith("/state/m.room.create"):
-            return 200, {
-                "type": "m.room.create",
-                "sender": "@creator:hs.example",
-                "content": {"room_version": "12", "creator": "@creator:hs.example"},
-            }
+        if "/state/m.room.create" in path:
+            # Like Synapse: the full event only with format=event, else just the content.
+            # Room version 12 create events have no "creator"; the sender is the creator.
+            content = {"room_version": "12"}
+            if path.endswith("?format=event"):
+                return 200, {
+                    "type": "m.room.create",
+                    "sender": "@creator:hs.example",
+                    "content": content,
+                }
+            return 200, content
         if path.endswith("/state/m.room.power_levels"):
             return 200, {
                 "users": {
