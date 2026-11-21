@@ -65,7 +65,9 @@ page. From then on a draft is submitted for review, and someone other than the
 person who submitted it (an owner, admin, publisher or reviewer) approves it or
 sends it back with a note. Only approved announcements can be published or
 scheduled, and editing a submitted, approved or scheduled announcement sends it
-back to draft, so what is published is always what was approved. The dashboard
+back to draft, so what is published is always what was approved. A published
+announcement cannot be edited while review is on, because the edit would reach
+every channel unreviewed: withdraw it and publish a corrected one. The dashboard
 lists announcements waiting for your review, and each announcement shows its
 review history.
 

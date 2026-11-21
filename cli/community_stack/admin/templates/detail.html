@@ -9,7 +9,7 @@
     {% if announcement.id.startswith("ann_drill_") %}<p class="notice">SIMULATION EXERCISE — NOT A REAL EMERGENCY. This label is applied automatically to every published output.</p>{% endif %}
     <p class="muted">{{ badge(announcement.status) }}{% if announcement.author %} · {{ announcement.author }}{% endif %}</p>
   </div>
-  {% if perms.edit and status != "withdrawn" %}<a class="button-link" href="/admin/announcements/{{ announcement.id }}/edit">Edit announcement</a>{% endif %}
+  {% if perms.edit and status != "withdrawn" and not (review_required and status in ["published", "updated"]) %}<a class="button-link" href="/admin/announcements/{{ announcement.id }}/edit">Edit announcement</a>{% elif perms.edit and review_required and status in ["published", "updated"] %}<p class="muted">Review is on, so this cannot be edited. To correct it, withdraw it and publish a new announcement.</p>{% endif %}
 </div>
 
 <div class="detail-layout">

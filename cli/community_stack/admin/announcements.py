@@ -43,6 +43,7 @@ def register_announcements(
     editor_page: Any,
     page: Any,
     parse_channel_text: Any,
+    passwords: Any,
     parse_tags: Any,
     publisher: Any,
     redirect_with: Any,
@@ -461,12 +462,33 @@ def register_announcements(
             raise HTTPException(status_code=404, detail="Announcement not found.") from None
         if announcement.status.value == "withdrawn":
             raise HTTPException(status_code=409, detail="Withdrawn announcements cannot be edited.")
+        refuse_unreviewed_public_edit(announcement)
         return render(request, "editor.html", editor_page(session, announcement, None))
+
+    def refuse_unreviewed_public_edit(announcement: Announcement) -> None:
+        """With review on, a public announcement must not change to text nobody reviewed.
+
+        An edit would reach every channel at once, so the two-person rule would only
+        cover the first version. Matrix room edits are refused in the same case.
+        """
+        if review_required() and announcement.status in (
+            AnnouncementStatus.PUBLISHED,
+            AnnouncementStatus.UPDATED,
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Review is on, so a published announcement cannot be changed: the change "
+                    "would reach every channel without review. Withdraw it and publish a "
+                    "corrected announcement instead."
+                ),
+            )
 
     @app.post("/admin/announcements/{announcement_id}/update")
     async def update_announcement(request: Request, announcement_id: str) -> Response:
         session, form = await checked_editor_form(request)
         existing = announcement_or_404(announcement_id)
+        refuse_unreviewed_public_edit(existing)
         before = existing.status
         try:
             image = await submitted_image(form)
@@ -693,9 +715,7 @@ def register_announcements(
         reason = " ".join(form.get("reason", "").split())[:500]
         if len(reason) < 10:
             raise HTTPException(status_code=400, detail="Explain why this cannot wait for review.")
-        if not await run_in_threadpool(
-            auth_store.verify_password, session["username"], form.get("password", "")
-        ):
+        if not await passwords.reauth(session["username"], form.get("password", "")):
             raise HTTPException(status_code=403, detail="Password confirmation failed.")
         try:
             announcement, results = publisher.publish_draft(announcement_id)

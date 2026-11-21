@@ -687,6 +687,7 @@ def create_app(
         page=page,
         parse_channel_text=parse_channel_text,
         parse_tags=parse_tags,
+        passwords=passwords,
         publisher=publisher,
         redirect_with=redirect_with,
         render=render,

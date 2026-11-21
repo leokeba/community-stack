@@ -109,6 +109,28 @@ def test_editing_after_approval_or_scheduling_requires_review_again(app, review_
     assert post(pat, f"{url}/schedule", scheduled_for=when).status_code == 409
 
 
+def test_published_announcements_cannot_change_without_review(app, review_on):
+    pat, rita = login(app, "pat"), login(app, "rita")
+    url = draft(pat)
+    post(pat, f"{url}/submit")
+    post(rita, f"{url}/approve")
+    assert post(pat, f"{url}/publish", confirm="publish").status_code == 303
+    assert status(app, url) == AnnouncementStatus.PUBLISHED
+
+    assert pat.get(f"{url}/edit").status_code == 409
+    refused = post(pat, f"{url}/update", title="Rent strike cancelled", body="Unreviewed text")
+    assert refused.status_code == 409
+    stored = app.state.storage.get_announcement(url.rsplit("/", 1)[-1])
+    assert stored.title == "Rent strike meeting"
+    assert stored.status == AnnouncementStatus.PUBLISHED
+    assert "withdraw it and publish a new announcement" in pat.get(url).text
+
+    # With review off, published announcements can be corrected in place again.
+    assert post(review_on, "/admin/settings/review", review_required="false").status_code == 303
+    assert post(pat, f"{url}/update", title="Rent strike meeting", body="Friday").status_code == 303
+    assert status(app, url) == AnnouncementStatus.UPDATED
+
+
 def test_urgent_publication_needs_an_owner_or_admin_a_reason_and_a_password(app, review_on):
     pat = login(app, "pat")
     url = draft(pat, "Gas leak on Main Street")
