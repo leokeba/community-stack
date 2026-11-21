@@ -166,6 +166,32 @@ def test_one_address_is_limited_per_day(site):
     assert sign_up(client, "same@example.org").status_code == 429
 
 
+def test_sign_ups_are_capped_per_day_overall_and_the_cap_is_reported(site, monkeypatch):
+    from community_stack.subscriptions import manager
+
+    app, _client, mail, _db = site
+    monkeypatch.setattr(manager, "SIGNUPS_PER_GLOBAL_DAY", 3)
+
+    def from_new_client(index):
+        client = TestClient(app, base_url="https://ourtown.org", follow_redirects=False)
+        client.headers["x-forwarded-for"] = f"198.51.100.{index}"
+        return client
+
+    # Each request comes from another client, so only the overall cap applies.
+    monkeypatch.setattr(admin_app, "_trusted_caddy_peer", lambda request: True)
+    for index in range(3):
+        assert "we have sent it" in sign_up(from_new_client(index), f"p{index}@example.org").text
+    assert len(mail) == 3
+    assert sign_up(from_new_client(9), "p9@example.org").status_code == 429
+    assert len(mail) == 3
+    reported = [
+        event
+        for event in app.state.auth_store.list_events()
+        if event["action"] == "email.signup_daily_limit_reached"
+    ]
+    assert len(reported) == 1
+
+
 def test_unsubscribe_needs_a_button_press_and_a_valid_token(site):
     _app, client, mail, db = site
     sign_up(client)

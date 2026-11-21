@@ -32,6 +32,7 @@ from community_stack.subscriptions.email_signup import (
 )
 from community_stack.subscriptions.email_transport import TransportError
 from community_stack.subscriptions.manager import (
+    SIGNUPS_PER_GLOBAL_DAY,
     Subscriber,
     SubscriberManager,
     validate_destination,
@@ -118,6 +119,12 @@ def register_subscriptions(
         signup = sms_signup()
         try:
             number = normalize_phone(form.get("number", ""))
+            if purpose == "leave" and number not in adapter.subscribers.get_active_recipients(
+                channel="sms"
+            ):
+                # Nothing to leave: text nobody, and answer exactly as for a subscriber so
+                # the form cannot tell who is on the list.
+                return subscribe_page(request, "code", purpose=purpose, number=number)
             code = signup.new_code(number, purpose, client_host(request))
             alert_sms_signup_limit(request, signup)
         except ValueError as exc:
@@ -234,7 +241,11 @@ def register_subscriptions(
         client_key = hashlib.sha256(
             (client_host(request) + (unsubscribe_secret_bytes() or b"").decode()).encode()
         ).hexdigest()
-        if not subscribers.allow_signup(client_key, address):
+        allowed = subscribers.allow_signup(client_key, address)
+        if subscribers.global_limit_alert_needed:
+            audit(request, None, "email.signup_daily_limit_reached", limit=SIGNUPS_PER_GLOBAL_DAY)
+            logger.warning("Daily email sign-up limit reached (limit=%s).", SIGNUPS_PER_GLOBAL_DAY)
+        if not allowed:
             return email_signup_page(
                 request,
                 "form",

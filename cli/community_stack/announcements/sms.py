@@ -185,7 +185,11 @@ class SmsSignup:
         return hmac.new(self.secret, value.encode(), hashlib.sha256).hexdigest()
 
     def new_code(self, number: str, purpose: str, client: str) -> str:
-        """A 6-digit code for ``number``; raises ValueError when sending too many."""
+        """A 6-digit code for ``number``; raises ValueError when sending too many.
+
+        Joining and leaving have separate per-number and daily limits, so requests to join
+        can never use up the codes a subscriber needs to leave.
+        """
         self.global_limit_alert_needed = False
         now = datetime.now(timezone.utc)
         since = (now - timedelta(days=1)).isoformat()
@@ -195,7 +199,8 @@ class SmsSignup:
             conn.execute("DELETE FROM sms_codes WHERE created_at < ?", (since,))
             conn.execute("DELETE FROM sms_code_limit_alerts WHERE alerted_at < ?", (since,))
             per_number = conn.execute(
-                "SELECT COUNT(*) FROM sms_codes WHERE number = ?", (number,)
+                "SELECT COUNT(*) FROM sms_codes WHERE number = ? AND purpose = ?",
+                (number, purpose),
             ).fetchone()[0]
             per_client = conn.execute(
                 "SELECT COUNT(*) FROM sms_codes WHERE client_hash = ?", (self._hash(client),)
@@ -203,7 +208,9 @@ class SmsSignup:
             if per_number >= CODES_PER_NUMBER_PER_DAY or per_client >= CODES_PER_CLIENT_PER_DAY:
                 error = "Too many codes were requested today. Try again tomorrow."
             else:
-                total = conn.execute("SELECT COUNT(*) FROM sms_codes").fetchone()[0]
+                total = conn.execute(
+                    "SELECT COUNT(*) FROM sms_codes WHERE purpose = ?", (purpose,)
+                ).fetchone()[0]
                 if total >= CODES_PER_GLOBAL_DAY:
                     error = "The daily SMS sign-up limit has been reached. Try again later."
                     self.global_limit_alert_needed = self._claim_global_limit_alert(

@@ -21,6 +21,11 @@ CONSENT_COLUMNS = ("consent_at", "consent_version", "consent_source", "confirmed
 # A confirmation link is valid for three days; unconfirmed sign-ups are purged after a week.
 CONFIRMATION_TTL = timedelta(days=3)
 PENDING_RETENTION = timedelta(days=7)
+SIGNUPS_PER_CLIENT_PER_HOUR = 5
+SIGNUPS_PER_ADDRESS_PER_DAY = 3
+# Confirmation emails the public form may cause in a day, whoever asks: rotating client
+# addresses must not turn the server into a way to email arbitrary inboxes.
+SIGNUPS_PER_GLOBAL_DAY = 200
 
 
 def validate_destination(channel: str, destination: str) -> None:
@@ -70,6 +75,8 @@ class SubscriberManager:
     def __init__(self, db_path: Path | str = DEFAULT_DB_PATH) -> None:
         self.db_path = Path(db_path).resolve()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        # Set by allow_signup when the daily cap has just been reached, so it is reported once.
+        self.global_limit_alert_needed = False
         self._init_db()
         if Path(db_path) == Path(DEFAULT_DB_PATH):
             self._import_legacy_rows()
@@ -478,8 +485,10 @@ class SubscriberManager:
     def allow_signup(self, client_key: str, destination: str) -> bool:
         """Record a sign-up request if it is within limits, so bots and mail-bombing stop early.
 
-        Limits: five requests an hour from one client, and three requests a day for one address.
+        Limits: five requests an hour from one client, three a day for one address, and
+        ``SIGNUPS_PER_GLOBAL_DAY`` a day in all.
         """
+        self.global_limit_alert_needed = False
         now = datetime.now(timezone.utc)
         hour_ago = (now - timedelta(hours=1)).isoformat()
         day_ago = (now - timedelta(days=1)).isoformat()
@@ -494,7 +503,12 @@ class SubscriberManager:
                 "SELECT COUNT(*) FROM signup_requests WHERE destination = ?",
                 (destination.strip().lower(),),
             ).fetchone()[0]
-            if from_client >= 5 or for_address >= 3:
+            total = conn.execute("SELECT COUNT(*) FROM signup_requests").fetchone()[0]
+            if (
+                from_client >= SIGNUPS_PER_CLIENT_PER_HOUR
+                or for_address >= SIGNUPS_PER_ADDRESS_PER_DAY
+                or total >= SIGNUPS_PER_GLOBAL_DAY
+            ):
                 conn.rollback()
                 return False
             conn.execute(
@@ -502,6 +516,7 @@ class SubscriberManager:
                 (client_key, destination.strip().lower(), now.isoformat()),
             )
             conn.commit()
+        self.global_limit_alert_needed = total + 1 == SIGNUPS_PER_GLOBAL_DAY
         return True
 
     def email_recipients(self, tags: list[str]) -> list[str]:

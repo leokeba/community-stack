@@ -109,6 +109,23 @@ def test_global_code_cap_blocks_rotating_numbers_and_alerts_once(tmp_path):
         assert conn.execute("SELECT COUNT(*) FROM sms_code_limit_alerts").fetchone()[0] == 1
 
 
+def test_join_requests_cannot_use_up_the_codes_needed_to_leave(tmp_path, monkeypatch):
+    monkeypatch.setattr(sms_module, "CODES_PER_GLOBAL_DAY", CODES_PER_NUMBER_PER_DAY + 1)
+    signup = SmsSignup(tmp_path / "subs.db", "server-secret")
+    # An attacker uses up the subscriber's number for joining, then the day's join budget.
+    for index in range(CODES_PER_NUMBER_PER_DAY):
+        signup.new_code("+33612345678", "join", f"attacker-{index}")
+    with pytest.raises(ValueError, match="Too many codes"):
+        signup.new_code("+33612345678", "join", "attacker-x")
+    signup.new_code("+33611111111", "join", "attacker-y")
+    with pytest.raises(ValueError, match="daily SMS sign-up limit"):
+        signup.new_code("+33622222222", "join", "attacker-z")
+
+    # The subscriber's own number and the day's budget for leaving are untouched.
+    code = signup.new_code("+33612345678", "leave", "subscriber")
+    assert signup.confirm("+33612345678", "leave", code)
+
+
 @pytest.fixture
 def site(tmp_path, monkeypatch):
     gateway = Gateway()
@@ -179,6 +196,17 @@ def test_people_sign_up_confirm_receive_alerts_and_leave(site):
     count = len(gateway.messages)
     app.state.publisher.publish("Second alert", "Nobody left to text.")
     assert len(gateway.messages) == count
+
+
+def test_leave_codes_are_only_texted_to_subscribers(site):
+    _app, client, gateway = site
+    stop = client.get("/subscribe/stop")
+    page = client.post(
+        "/subscribe/leave/code", data={"csrf_token": csrf(stop), "number": "+33600000000"}
+    )
+    # The same answer as for a subscriber, but nobody is texted.
+    assert page.status_code == 200 and "We sent a 6-digit code" in page.text
+    assert not gateway.messages
 
 
 def test_bots_and_forged_forms_get_no_texts(site):
