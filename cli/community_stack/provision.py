@@ -381,27 +381,57 @@ def prepare_facilmap(project_dir: Path, config: dict, env_path: Path) -> str | N
     return f"Prepared FacilMap storage and deployment settings for https://{hostname}/."
 
 
+LIBREBOOKING_SETUP_TOKEN = re.compile(r"[0-9a-f]{32}")
+LIBREBOOKING_SETUP_COOKIE = "community_stack_setup"
+
+
+def _write_route(route_path: Path, content: str) -> None:
+    route_path.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
+    if not route_path.is_file() or route_path.read_text(encoding="utf-8") != content:
+        route_path.write_text(content, encoding="utf-8")
+        route_path.chmod(0o644)
+
+
+def librebooking_setup_path(setup_token: str) -> str:
+    return f"/community-stack-setup/{setup_token}"
+
+
+def librebooking_route(hostname: str, setup_token: str) -> str:
+    """LibreBooking's Caddy site, with registration and the installer behind a setup link.
+
+    LibreBooking makes whoever registers with the administrator email its administrator,
+    and keeps its installer online. Only a browser that opened the secret setup link,
+    shown in the console after password confirmation, may reach either.
+    """
+    cookie = f"{LIBREBOOKING_SETUP_COOKIE}={setup_token}"
+    return (
+        f"{hostname} {{\n"
+        "    encode zstd gzip\n"
+        f"    @setup_link path {librebooking_setup_path(setup_token)}\n"
+        "    handle @setup_link {\n"
+        f'        header Set-Cookie "{cookie}; Path=/Web; Max-Age=86400; Secure; HttpOnly; '
+        'SameSite=Lax"\n'
+        "        redir * /Web/register.php 303\n"
+        "    }\n"
+        "    @setup_only {\n"
+        "        path /Web/install /Web/install/* /Web/register.php /Web/register.php/*\n"
+        f"        not header Cookie *{cookie}*\n"
+        "    }\n"
+        '    respond @setup_only "Open the setup link from the Community Stack console first." '
+        "403\n"
+        "    reverse_proxy community_librebooking:8080\n"
+        "}\n"
+    )
+
+
 def prepare_librebooking(project_dir: Path, config: dict, env_path: Path) -> str | None:
     """Provision LibreBooking's private database, persistent paths, secrets, and Caddy route."""
     settings = config.get("services", {}).get("librebooking", {})
     root = project_dir.resolve()
     hostname = settings.get("hostname") or f"booking.{config['domain']['base']}"
     route_path = root / "data" / "proxy" / "librebooking.caddy"
-    if settings.get("enabled", False):
-        route_content = (
-            f"{hostname} {{\n"
-            "    encode zstd gzip\n"
-            "    reverse_proxy community_librebooking:8080\n"
-            "}\n"
-        )
-    else:
-        route_content = "# LibreBooking is disabled; no public route is configured.\n"
-    route_path.parent.mkdir(mode=0o750, parents=True, exist_ok=True)
-    if not route_path.is_file() or route_path.read_text(encoding="utf-8") != route_content:
-        route_path.write_text(route_content, encoding="utf-8")
-        route_path.chmod(0o644)
-
     if not settings.get("enabled", False):
+        _write_route(route_path, "# LibreBooking is disabled; no public route is configured.\n")
         return None
 
     database = settings.get("database", {})
@@ -440,8 +470,12 @@ def prepare_librebooking(project_dir: Path, config: dict, env_path: Path) -> str
             )
 
     generated = {key: generate_secret(32) for key in required if not env_values.get(key)}
+    setup_token = env_values.get("LIBREBOOKING_SETUP_TOKEN", "")
+    if not LIBREBOOKING_SETUP_TOKEN.fullmatch(setup_token):
+        setup_token = generate_secret(16)
     values = {
         **generated,
+        "LIBREBOOKING_SETUP_TOKEN": setup_token,
         "LIBREBOOKING_VERSION": settings.get("version", "7.2.0-3.5.2"),
         "LIBREBOOKING_DOMAIN": hostname,
         "LIBREBOOKING_ADMIN_EMAIL": (
@@ -483,6 +517,8 @@ def prepare_librebooking(project_dir: Path, config: dict, env_path: Path) -> str
     except (OSError, ValueError) as exc:
         raise ProvisionError(f"Could not prepare LibreBooking storage: {exc}") from exc
 
+    # Written last, so the route never names a setup token that .env does not hold.
+    _write_route(route_path, librebooking_route(hostname, setup_token))
     return f"Prepared LibreBooking storage and deployment settings for https://{hostname}/Web/."
 
 

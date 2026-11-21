@@ -29,6 +29,7 @@ from community_stack.backup import BackupEngine
 from community_stack.bridges.catalogue import LOGIN_COMMAND, BridgeSpec, supported
 from community_stack.collaborative_apps import COLLABORATIVE_APPS, COLLABORATIVE_APPS_BY_KEY
 from community_stack.config import ConfigError, load_config
+from community_stack.provision import librebooking_setup_path
 from community_stack.secrets import parse_env_file
 
 READ = "read"
@@ -249,10 +250,15 @@ def librebooking_setup_details(context: AgentContext, params: dict[str, Any]) ->
     if not app.is_enabled(config):
         raise OperationError("Enable LibreBooking before viewing its setup credentials.")
     env = parse_env_file(context.env_path)
-    required = ("LIBREBOOKING_INSTALL_PASSWORD", "LIBREBOOKING_DB_PASSWORD")
+    required = (
+        "LIBREBOOKING_INSTALL_PASSWORD",
+        "LIBREBOOKING_DB_PASSWORD",
+        "LIBREBOOKING_SETUP_TOKEN",
+    )
     if any(not env.get(key) for key in required):
         raise OperationError("LibreBooking credentials are not ready. Enable and deploy it first.")
     hostname = app.public_hostname(config)
+    setup_path = librebooking_setup_path(env["LIBREBOOKING_SETUP_TOKEN"])
     admin_email = (
         config.get("services", {}).get("librebooking", {}).get("admin_email", "admin@example.org")
     )
@@ -260,6 +266,7 @@ def librebooking_setup_details(context: AgentContext, params: dict[str, Any]) ->
         admin_email = env.get("ACME_EMAIL", admin_email)
     return {
         "app_url": app.public_url(config),
+        "setup_url": f"https://{hostname}{setup_path}",
         "install_url": f"https://{hostname}/Web/install/",
         "admin_email": admin_email,
         "database_host": "librebooking-db",

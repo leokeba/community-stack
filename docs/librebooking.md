@@ -24,18 +24,25 @@ container logs.
    prepares persistent storage, deploys the service, and installs the HTTPS
    route. The public app URL ends in `/Web/`.
 3. Use the **Show first-setup instructions** form on that page. It requires
-   password confirmation and returns the installation password and the
-   application-scoped database account. The MariaDB root password is never
-   shown to the web console.
+   password confirmation and returns a private setup link, the installation
+   password and the application-scoped database account. The MariaDB root
+   password is never shown to the web console.
 4. Temporarily enable **LibreBooking self-registration** in the services
-   settings, then open the installer URL from the instructions. Use the
-   displayed database host/name/user/password and leave the installer's
-   **Create database** and **Create database user** options unchecked: the
-   dedicated database and account already exist.
-5. Register the initial account using the configured administrator email.
-   LibreBooking grants that address administrator privileges. Turn
-   self-registration off immediately after registering it; while enabled,
-   anyone who can reach the site can create an account.
+   settings. Open the setup link, then the installer URL from the
+   instructions, in the same browser. Use the displayed database
+   host/name/user/password and leave the installer's **Create database** and
+   **Create database user** options unchecked: the dedicated database and
+   account already exist.
+5. Open the setup link again and register the initial account using the
+   configured administrator email. LibreBooking grants that address
+   administrator privileges. Turn self-registration off afterwards.
+
+LibreBooking makes whoever registers with the administrator email its
+administrator, so the generated Caddy route only lets a browser reach the
+registration page (`/Web/register.php`) and the installer (`/Web/install/`)
+after it has opened the setup link in the last 24 hours. Everyone else gets a
+403. Do not share the link. To give other people accounts, create them as the
+LibreBooking administrator, or share the link only with people you trust.
 6. In LibreBooking, add spaces/resources, configure their schedules, permissions
    and approval requirements, then share the schedule with the community.
 

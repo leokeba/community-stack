@@ -1,6 +1,7 @@
 """LibreBooking provisioning and setup credential safety tests."""
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -61,6 +62,30 @@ def test_prepare_librebooking_creates_private_paths_credentials_and_route(tmp_pa
         assert env_file.stat().st_mode & 0o777 == 0o600
 
 
+def test_librebooking_registration_and_installer_need_the_setup_link(tmp_path):
+    """Whoever registers first with the admin email becomes administrator, so gate it."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        f"COMMUNITY_STACK_GID={os.getgid()}\nLIBREBOOKING_SETUP_TOKEN=not-hex; injected\n",
+        encoding="utf-8",
+    )
+
+    prepare_librebooking(tmp_path, enabled_config(), env_file)
+    token = parse_env_file(env_file)["LIBREBOOKING_SETUP_TOKEN"]
+    route = (tmp_path / "data/proxy/librebooking.caddy").read_text(encoding="utf-8")
+
+    assert re.fullmatch(r"[0-9a-f]{32}", token)
+    assert "injected" not in route
+    assert f"@setup_link path /community-stack-setup/{token}" in route
+    assert "path /Web/install /Web/install/* /Web/register.php /Web/register.php/*" in route
+    assert f"not header Cookie *community_stack_setup={token}*" in route
+    assert route.index("respond @setup_only") < route.index("reverse_proxy")
+
+    # The token is stable, so a link already opened keeps working after a redeploy.
+    prepare_librebooking(tmp_path, enabled_config(), env_file)
+    assert parse_env_file(env_file)["LIBREBOOKING_SETUP_TOKEN"] == token
+
+
 def test_prepare_disabled_librebooking_does_not_create_credentials(tmp_path):
     env_file = tmp_path / ".env"
     env_file.write_text("RESTIC_PASSWORD=preserved\n", encoding="utf-8")
@@ -92,11 +117,14 @@ def test_setup_details_require_enabled_service_and_never_return_root_password(tm
     env_path.write_text(
         "LIBREBOOKING_DB_PASSWORD=application-password\n"
         "LIBREBOOKING_DB_ROOT_PASSWORD=root-password\n"
-        "LIBREBOOKING_INSTALL_PASSWORD=install-password\n",
+        "LIBREBOOKING_INSTALL_PASSWORD=install-password\n"
+        f"LIBREBOOKING_SETUP_TOKEN={'a' * 32}\n",
         encoding="utf-8",
     )
 
     details = librebooking_setup_details(AgentContext(tmp_path), {})
+
+    assert details["setup_url"] == f"https://booking.community.org/community-stack-setup/{'a' * 32}"
 
     assert details["app_url"] == "https://booking.community.org/Web/"
     assert details["install_url"] == "https://booking.community.org/Web/install/"
