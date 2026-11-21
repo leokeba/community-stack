@@ -21,6 +21,7 @@ def register_accounts(
     auth_store: Any,
     checked_form: Any,
     page: Any,
+    passwords: Any,
     redirect_with: Any,
     render: Any,
     require: Any,
@@ -58,11 +59,19 @@ def register_accounts(
         return account
 
     async def current_password_matches(session: dict[str, Any], form: dict[str, str]) -> bool:
-        return await run_in_threadpool(
-            auth_store.verify_password,
-            session["username"],
-            form.get("current_password", ""),
-        )
+        return await passwords.reauth(session["username"], form.get("current_password", ""))
+
+    def second_factor_matches(session: dict[str, Any], form: dict[str, str]) -> bool:
+        """Check a code while signed in, under the same per-account limit as the login step."""
+        username = session["username"]
+        if auth_store.is_second_step_rate_limited(username):
+            raise HTTPException(
+                status_code=429, detail="Too many wrong codes for this account. Try again later."
+            )
+        if auth_store.verify_second_factor(username, form.get("code", "")):
+            return True
+        auth_store.record_second_step_failure(username)
+        return False
 
     @app.get("/admin/accounts")
     async def accounts(request: Request) -> Response:
@@ -191,9 +200,7 @@ def register_accounts(
     @app.post("/admin/account/two-step/start")
     async def start_two_step(request: Request) -> Response:
         session, form = await checked_form(request, "view")
-        if not await run_in_threadpool(
-            auth_store.verify_password, session["username"], form.get("current_password", "")
-        ):
+        if not await current_password_matches(session, form):
             return account_page(
                 request, session, 400, two_step_error="Your current password is not correct."
             )
@@ -219,7 +226,7 @@ def register_accounts(
     @app.post("/admin/account/two-step/recovery-codes")
     async def new_recovery_codes(request: Request) -> Response:
         session, form = await checked_form(request, "view")
-        if not auth_store.verify_second_factor(session["username"], form.get("code", "")):
+        if not second_factor_matches(session, form):
             return account_page(request, session, 400, two_step_error="That code did not work.")
         codes = auth_store.regenerate_recovery_codes(session["username"])
         audit(request, session["username"], "two_step.recovery_codes_replaced")
@@ -228,12 +235,8 @@ def register_accounts(
     @app.post("/admin/account/two-step/disable")
     async def disable_two_step(request: Request) -> Response:
         session, form = await checked_form(request, "view")
-        password_ok = await run_in_threadpool(
-            auth_store.verify_password, session["username"], form.get("current_password", "")
-        )
-        if not password_ok or not auth_store.verify_second_factor(
-            session["username"], form.get("code", "")
-        ):
+        password_ok = await current_password_matches(session, form)
+        if not password_ok or not second_factor_matches(session, form):
             return account_page(
                 request, session, 400, two_step_error="The password or the code did not work."
             )
@@ -244,9 +247,7 @@ def register_accounts(
     @app.post("/admin/account")
     async def change_my_password(request: Request) -> Response:
         session, form = await checked_form(request, "view")
-        if not await run_in_threadpool(
-            auth_store.verify_password, session["username"], form.get("current_password", "")
-        ):
+        if not await current_password_matches(session, form):
             error = "Your current password is not correct."
         else:
             try:

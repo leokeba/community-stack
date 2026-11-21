@@ -10,7 +10,6 @@ from starlette.concurrency import run_in_threadpool
 
 from community_stack.admin.common import (
     ANY_USERNAME,
-    LOGIN_IP_LIMIT,
     PREAUTH_CSRF_COOKIE,
     SECOND_STEP_COOKIE,
     SESSION_COOKIE,
@@ -28,6 +27,7 @@ def register_auth(
     client_host: Any,
     csrf_or_forbidden: Any,
     login_redirect: Any,
+    passwords: Any,
     preauth_csrf_or_forbidden: Any,
     preauth_csrf_token: Any,
     render: Any,
@@ -88,16 +88,7 @@ def register_auth(
         form = await submitted_form(request)
         csrf_token = preauth_csrf_or_forbidden(request, form)
         username = form.get("username", "").strip()
-        host = client_host(request)
-        if auth_store.is_rate_limited(host, username) or auth_store.is_rate_limited(
-            host, ANY_USERNAME, LOGIN_IP_LIMIT
-        ):
-            raise HTTPException(status_code=429, detail="Too many attempts. Try again later.")
-        if not await run_in_threadpool(
-            auth_store.verify_password, username, form.get("password", "")
-        ):
-            auth_store.record_failed_attempt(host, username)
-            auth_store.record_failed_attempt(host, ANY_USERNAME)
+        if not await passwords.login(client_host(request), username, form.get("password", "")):
             audit(request, None, "login.failed", username[:80])
             return render(
                 request,
@@ -105,7 +96,6 @@ def register_auth(
                 {"csrf_token": csrf_token, "error": "Login failed."},
                 status_code=401,
             )
-        auth_store.clear_failed_attempts(host, username)
         if auth_store.totp_enabled(username):
             response = RedirectResponse("/admin/login/verify", status_code=303)
             set_cookie(response, auth_store.begin_pending_login(username), SECOND_STEP_COOKIE)

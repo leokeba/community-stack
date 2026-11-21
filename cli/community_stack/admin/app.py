@@ -50,6 +50,7 @@ from community_stack.admin.continuity import register_continuity
 from community_stack.admin.dashboard import register_dashboard
 from community_stack.admin.matrix_users import register_matrix_users
 from community_stack.admin.mirroring import register_mirroring
+from community_stack.admin.password_checks import PasswordChecks
 from community_stack.admin.request_limits import RequestBodyLimitMiddleware
 from community_stack.admin.safemode import register_safemode
 from community_stack.admin.services import load_settings, register_services, settings_cards
@@ -124,6 +125,7 @@ def create_app(
     )
     storage = AnnouncementStorage(db_path=db_path)
     auth_store = AdminStore(db_path)
+    passwords = PasswordChecks(auth_store)
     publisher = AnnouncementPublisher(storage=storage, config_path=config_path, feed_dir=feed_dir)
     continuity_service = ContinuityService(storage, publisher, config_path)
 
@@ -787,6 +789,7 @@ def create_app(
         auth_store=auth_store,
         checked_form=checked_form,
         page=page,
+        passwords=passwords,
         redirect_with=redirect_with,
         render=render,
         require=require,
@@ -863,6 +866,7 @@ def create_app(
         client_host=client_host,
         csrf_or_forbidden=csrf_or_forbidden,
         login_redirect=login_redirect,
+        passwords=passwords,
         preauth_csrf_or_forbidden=preauth_csrf_or_forbidden,
         preauth_csrf_token=preauth_csrf_token,
         render=render,

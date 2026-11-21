@@ -589,6 +589,46 @@ class AdminStore:
                 (self._attempt_key(client_host, username), _now().isoformat()),
             )
 
+    def reserve_attempts(self, limits: list[tuple[str, str, int]]) -> list[int] | None:
+        """Count one attempt against every (client, username, limit), or none if any is used up.
+
+        The check and the record are one transaction, so concurrent requests cannot all pass
+        the check before any of them is recorded. Call ``release_attempts`` when the attempt
+        succeeds; a failed attempt simply stays counted.
+        """
+        since = (_now() - LOGIN_WINDOW).isoformat()
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                "DELETE FROM admin_login_attempts WHERE attempted_at < ?",
+                ((_now() - timedelta(days=1)).isoformat(),),
+            )
+            keys = [
+                (self._attempt_key(client, username), limit) for client, username, limit in limits
+            ]
+            for key, limit in keys:
+                count = conn.execute(
+                    "SELECT COUNT(*) FROM admin_login_attempts "
+                    "WHERE attempt_key = ? AND attempted_at >= ?",
+                    (key, since),
+                ).fetchone()[0]
+                if count >= limit:
+                    conn.rollback()
+                    return None
+            return [
+                conn.execute(
+                    "INSERT INTO admin_login_attempts (attempt_key, attempted_at) VALUES (?, ?)",
+                    (key, _now().isoformat()),
+                ).lastrowid
+                for key, _limit in keys
+            ]
+
+    def release_attempts(self, reserved: list[int]) -> None:
+        with self._connect() as conn:
+            conn.executemany(
+                "DELETE FROM admin_login_attempts WHERE rowid = ?", [(rowid,) for rowid in reserved]
+            )
+
     def clear_failed_attempts(self, client_host: str, username: str) -> None:
         with self._connect() as conn:
             conn.execute(

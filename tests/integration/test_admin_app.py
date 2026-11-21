@@ -293,6 +293,101 @@ def test_login_rate_limit_applies_per_client_across_usernames(tmp_path):
     assert limited.status_code == 429
 
 
+def test_concurrent_login_burst_cannot_exceed_the_rate_limit(tmp_path):
+    """Attempts are counted before hashing, so a burst cannot all pass the check at once."""
+    import asyncio
+
+    import httpx
+    from community_stack.admin.store import LOGIN_LIMIT
+
+    db_path = tmp_path / "announcements.db"
+    AdminStore(db_path).create_admin("organizer", "a-long-safe-test-password")
+    app = create_app(
+        db_path=db_path,
+        feed_dir=tmp_path / "feed",
+        config_path=tmp_path / "missing.yaml",
+        setup_token="unused",
+        run_worker=False,
+    )
+
+    async def burst() -> list[int]:
+        transport = httpx.ASGITransport(app=app, client=("203.0.113.7", 4444))
+        async with httpx.AsyncClient(transport=transport, base_url="https://test") as client:
+            csrf_token = extract_csrf(await client.get("/admin/login"))
+
+            async def attempt(index: int) -> int:
+                response = await client.post(
+                    "/admin/login",
+                    data={
+                        "csrf_token": csrf_token,
+                        "username": "organizer",
+                        "password": f"wrong-{index}",
+                    },
+                )
+                return response.status_code
+
+            return await asyncio.gather(*(attempt(index) for index in range(40)))
+
+    codes = asyncio.run(burst())
+    assert codes.count(401) <= LOGIN_LIMIT
+    assert set(codes) <= {401, 429, 503}
+
+
+def test_password_hashing_is_capped_and_attempts_are_released_on_success(tmp_path):
+    import asyncio
+
+    from community_stack.admin.password_checks import PasswordChecks
+    from fastapi import HTTPException
+
+    store = AdminStore(tmp_path / "announcements.db")
+    store.create_admin("organizer", "a-long-safe-test-password")
+    checks = PasswordChecks(store, max_concurrent=1)
+
+    async def run() -> None:
+        first = asyncio.create_task(
+            checks.login("198.51.100.1", "organizer", "a-long-safe-test-password")
+        )
+        await asyncio.sleep(0)  # the first check now holds the only slot
+        try:
+            await checks.login("198.51.100.2", "organizer", "wrong")
+        except HTTPException as exc:
+            assert exc.status_code == 503
+        else:
+            raise AssertionError("a second concurrent hash should have been refused")
+        assert await first is True
+
+    asyncio.run(run())
+    # Neither the refused request nor the successful login counts against any limit.
+    for host in ("198.51.100.1", "198.51.100.2"):
+        assert not store.is_rate_limited(host, "\0any", 1)
+
+
+def test_password_reconfirmation_is_limited_per_account(tmp_path):
+    client, _feed_dir = make_client(tmp_path)
+    setup_admin(client)
+    for _ in range(5):
+        csrf_token = extract_csrf(client.get("/admin/account"))
+        wrong = client.post(
+            "/admin/account",
+            data={
+                "csrf_token": csrf_token,
+                "current_password": "not-the-password",
+                "new_password": "another-long-safe-password",
+            },
+        )
+        assert wrong.status_code == 400
+    csrf_token = extract_csrf(client.get("/admin/account"))
+    limited = client.post(
+        "/admin/account",
+        data={
+            "csrf_token": csrf_token,
+            "current_password": "a-long-safe-test-password",
+            "new_password": "another-long-safe-password",
+        },
+    )
+    assert limited.status_code == 429
+
+
 def test_setup_rejects_non_ascii_token_without_server_error(tmp_path):
     client, _feed_dir = make_client(tmp_path)
     csrf_token = extract_csrf(client.get("/admin/setup"))
