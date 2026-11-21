@@ -41,6 +41,10 @@ services:
     depends_on:
       vikunja-db:
         condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     mem_limit: ${VIKUNJA_MEMORY_LIMIT:-512M}
     cpus: ${VIKUNJA_CPU_LIMIT:-1}
 

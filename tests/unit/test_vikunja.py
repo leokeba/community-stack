@@ -38,6 +38,41 @@ def test_prepare_vikunja_generates_secrets_and_persistent_paths(tmp_path):
     assert env_file.stat().st_mode & 0o777 == 0o600
 
 
+def test_prepare_vikunja_runs_as_the_stack_account_even_from_the_root_agent(tmp_path, monkeypatch):
+    config = load_config("config/example.yaml")
+    config["services"]["vikunja"]["enabled"] = True
+    env_file = tmp_path / ".env"
+    env_file.write_text("COMMUNITY_STACK_UID=999\nCOMMUNITY_STACK_GID=993\n", encoding="utf-8")
+    monkeypatch.setattr(os, "getuid", lambda: 0)
+    monkeypatch.setattr(os, "getgid", lambda: 0)
+
+    prepare_vikunja(tmp_path, config, env_file)
+
+    values = parse_env_file(env_file)
+    assert (values["VIKUNJA_UID"], values["VIKUNJA_GID"]) == ("999", "993")
+
+
+def test_prepare_vikunja_refuses_to_run_vikunja_as_root(tmp_path, monkeypatch):
+    config = load_config("config/example.yaml")
+    config["services"]["vikunja"]["enabled"] = True
+    env_file = tmp_path / ".env"
+    env_file.write_text("RESTIC_PASSWORD=keep-this\n", encoding="utf-8")
+    monkeypatch.setattr(os, "getuid", lambda: 0)
+    monkeypatch.setattr(os, "getgid", lambda: 0)
+
+    with pytest.raises(ProvisionError, match="must not run as root"):
+        prepare_vikunja(tmp_path, config, env_file)
+    assert env_file.read_text(encoding="utf-8") == "RESTIC_PASSWORD=keep-this\n"
+
+
+def test_vikunja_container_drops_capabilities():
+    service = yaml.safe_load(Path("services/vikunja/docker-compose.yml").read_text())["services"][
+        "vikunja"
+    ]
+    assert service["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in service["security_opt"]
+
+
 def test_prepare_disabled_vikunja_creates_the_empty_route_before_proxy_start(tmp_path):
     config = load_config("config/example.yaml")
 

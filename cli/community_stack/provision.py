@@ -186,6 +186,28 @@ def prepare_element(project_dir: Path, config: dict) -> str | None:
     return f"Generated Element configuration for {_domain(config, 'matrix')}."
 
 
+def _stack_ids(env_values: dict[str, str], app: str) -> tuple[str, str]:
+    """The UID and GID an app container runs as: the stack account's, never root's.
+
+    The control agent runs as root, so falling back to the current process's IDs
+    would otherwise make a public-facing app run as root.
+    """
+    uid = env_values.get("COMMUNITY_STACK_UID") or str(
+        os.getuid() if hasattr(os, "getuid") else 1000
+    )
+    gid = env_values.get("COMMUNITY_STACK_GID") or str(
+        os.getgid() if hasattr(os, "getgid") else 1000
+    )
+    if not uid.isdigit() or not gid.isdigit():
+        raise ProvisionError("COMMUNITY_STACK_UID and COMMUNITY_STACK_GID must be numeric.")
+    if int(uid) == 0 or int(gid) == 0:
+        raise ProvisionError(
+            f"{app} must not run as root. Set COMMUNITY_STACK_UID and COMMUNITY_STACK_GID in "
+            ".env to the stack account's IDs."
+        )
+    return uid, gid
+
+
 def prepare_vikunja(project_dir: Path, config: dict, env_path: Path) -> str | None:
     """Provision Vikunja's optional Caddy route, storage directories, and stable secrets."""
     settings = config.get("services", {}).get("vikunja", {})
@@ -215,6 +237,7 @@ def prepare_vikunja(project_dir: Path, config: dict, env_path: Path) -> str | No
             )
 
     env_values = parse_env_file(env_path)
+    vikunja_uid, vikunja_gid = _stack_ids(env_values, "Vikunja")
     required = ("VIKUNJA_POSTGRES_PASSWORD", "VIKUNJA_SERVICE_SECRET")
     missing = [key for key in required if not env_values.get(key)]
     if missing:
@@ -258,8 +281,8 @@ def prepare_vikunja(project_dir: Path, config: dict, env_path: Path) -> str | No
         "VIKUNJA_ENABLE_LINK_SHARING": str(settings.get("enable_link_sharing", False)).lower(),
         "VIKUNJA_MEMORY_LIMIT": settings.get("memory_limit", "512M"),
         "VIKUNJA_CPU_LIMIT": str(settings.get("cpu_limit", 1)),
-        "VIKUNJA_UID": str(os.getuid()) if hasattr(os, "getuid") else "1000",
-        "VIKUNJA_GID": str(os.getgid()) if hasattr(os, "getgid") else "1000",
+        "VIKUNJA_UID": vikunja_uid,
+        "VIKUNJA_GID": vikunja_gid,
     }
     env_path.parent.mkdir(parents=True, exist_ok=True)
     if not env_path.exists():
@@ -440,8 +463,7 @@ def prepare_librebooking(project_dir: Path, config: dict, env_path: Path) -> str
         "LIBREBOOKING_CPU_LIMIT": str(settings.get("cpu_limit", 1)),
         "LIBREBOOKING_DATABASE_MEMORY_LIMIT": database.get("memory_limit", "512M"),
         "LIBREBOOKING_DATABASE_CPU_LIMIT": str(database.get("cpu_limit", 1)),
-        "LIBREBOOKING_GID": env_values.get("COMMUNITY_STACK_GID")
-        or str(os.getgid() if hasattr(os, "getgid") else 1000),
+        "LIBREBOOKING_GID": _stack_ids(env_values, "LibreBooking")[1],
     }
     env_path.parent.mkdir(parents=True, exist_ok=True)
     if not env_path.exists():
@@ -520,14 +542,7 @@ def prepare_field_map(project_dir: Path, config: dict, env_path: Path) -> str | 
             )
 
     generated = {key: generate_secret(32) for key in missing}
-    stack_uid = env_values.get("COMMUNITY_STACK_UID") or str(
-        os.getuid() if hasattr(os, "getuid") else 1000
-    )
-    stack_gid = env_values.get("COMMUNITY_STACK_GID") or str(
-        os.getgid() if hasattr(os, "getgid") else 1000
-    )
-    if not stack_uid.isdigit() or not stack_gid.isdigit():
-        raise ProvisionError("COMMUNITY_STACK_UID and COMMUNITY_STACK_GID must be numeric.")
+    stack_uid, stack_gid = _stack_ids(env_values, "Field Map")
     values = {
         **generated,
         "FIELD_MAP_VERSION": settings.get("version", "c9646113b2817d838e340f649a6445d0381fb702"),
