@@ -21,7 +21,11 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from community_stack.bridges.catalogue import BRIDGE_SERVICES
-from community_stack.collaborative_apps import COLLABORATIVE_APPS_BY_KEY, CollaborativeApp
+from community_stack.collaborative_apps import (
+    COLLABORATIVE_APPS,
+    COLLABORATIVE_APPS_BY_KEY,
+    CollaborativeApp,
+)
 from community_stack.config_edit import SERVICE_DEFAULTS, get_value, set_value
 
 
@@ -513,18 +517,40 @@ def _facilmap_warnings(ctx: PlanContext) -> list[str]:
     return []
 
 
-def _field_map_checks(ctx: PlanContext) -> None:
-    # Checked on every change, so neither app can move onto the other's hostname.
-    if (
-        ctx.enabled("field_map")
-        and ctx.enabled("facilmap")
-        and hostname(ctx.proposed, _FIELD_MAP).casefold()
-        == hostname(ctx.proposed, _FACILMAP).casefold()
+def _hostname_conflicts(config: dict, env: dict[str, str]) -> list[str]:
+    """Why enabled apps' hostnames clash with the core sites or with each other.
+
+    Caddy refuses to start when two site blocks name the same host, which would take the
+    community website, Matrix and the console offline together.
+    """
+    claimed: dict[str, str] = {}
+    for owner, name in (
+        ("the community website", get_value(config, ("domain", "web"), None)),
+        ("the community website", env.get("WEB_DOMAIN")),
+        ("the Matrix server", get_value(config, ("domain", "matrix"), None)),
+        ("the Matrix server", env.get("MATRIX_DOMAIN")),
     ):
-        raise SettingsError(
-            "Field Map and FacilMap cannot use the same hostname. Disable FacilMap before "
-            "moving its hostname to Field Map."
-        )
+        if name:
+            claimed.setdefault(name.strip().rstrip(".").casefold(), owner)
+    conflicts = []
+    for app in COLLABORATIVE_APPS:
+        if not app.is_enabled(config):
+            continue
+        name = hostname(config, app).strip().rstrip(".").casefold()
+        if name in claimed:
+            conflicts.append(f"{app.label} cannot use {name}: {claimed[name]} already uses it.")
+        else:
+            claimed[name] = app.label
+    return conflicts
+
+
+def _hostname_checks(ctx: PlanContext) -> None:
+    # Checked on every change, so no change can move an app onto a hostname in use. A clash
+    # that the current configuration already has does not block unrelated changes.
+    existing = set(_hostname_conflicts(ctx.current, ctx.env))
+    new = [c for c in _hostname_conflicts(ctx.proposed, ctx.env) if c not in existing]
+    if new:
+        raise SettingsError(new[0])
 
 
 def _field_map_warnings(ctx: PlanContext) -> list[str]:
@@ -704,7 +730,8 @@ FIELD_MAP = ServiceSpec(
             advanced=True,
         ),
     ),
-    checks=_field_map_checks,
+    # Runs on every change, whichever service it touches.
+    checks=_hostname_checks,
     warnings=_field_map_warnings,
 )
 

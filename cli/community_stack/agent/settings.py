@@ -182,13 +182,51 @@ def wait_for(context, service: str, running: bool) -> None:
         time.sleep(HEALTH_POLL_SECONDS)
 
 
+def _read_route(path) -> str | None:
+    return path.read_text(encoding="utf-8") if path.is_file() else None
+
+
+def _restore_route(path, content: str | None) -> None:
+    if content is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.write_text(content, encoding="utf-8")
+
+
+def validate_caddy(context) -> None:
+    """Check the whole Caddy configuration, with the current route files, before reloading."""
+    try:
+        result = docker.run_compose(
+            context.services_dir / "proxy",
+            [
+                "run",
+                "--rm",
+                "--no-deps",
+                "--entrypoint",
+                "caddy",
+                "caddy",
+                "validate",
+                "--config",
+                "/etc/caddy/Caddyfile",
+                "--adapter",
+                "caddyfile",
+            ],
+            env_file=context.env_path,
+            capture_output=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SettingsError("Could not check the new Caddy configuration.") from exc
+    if result.returncode != 0:
+        output = (result.stderr or result.stdout or "").strip().splitlines()
+        detail = f" Caddy said: {output[-1][:300]}" if output else ""
+        raise SettingsError(f"Caddy rejected the new route, so it was not applied.{detail}")
+
+
 def set_service(context, service: str, running: bool) -> None:
     # Updates also restart services the console has no settings for, such as the proxy.
     spec = SPECS_BY_SERVICE.get(service) or ServiceSpec(service, service, "", (), service=service)
     route_path = context.project_dir / "data" / "proxy" / f"{service}.caddy"
-    previous_route = (
-        route_path.read_text(encoding="utf-8") if spec.routed and route_path.is_file() else None
-    )
+    previous_route = _read_route(route_path) if spec.routed else None
     if running:
         if not docker.ensure_network("proxy_net"):
             raise SettingsError("Docker could not create the proxy network.")
@@ -200,6 +238,12 @@ def set_service(context, service: str, running: bool) -> None:
             prepare_service(context.project_dir, service, config, context.env_path)
         except (OSError, ValueError, ProvisionError) as exc:
             raise SettingsError(str(exc)) from exc
+    if spec.routed and _read_route(route_path) != previous_route:
+        try:
+            validate_caddy(context)
+        except SettingsError:
+            _restore_route(route_path, previous_route)
+            raise
     if spec.appservice and running:
         try:
             result = docker.run_compose(
@@ -241,7 +285,7 @@ def set_service(context, service: str, running: bool) -> None:
         raise SettingsError(f"Docker could not {'start' if running else 'stop'} {service}.")
     wait_for(context, service, running)
     if spec.routed:
-        current_route = route_path.read_text(encoding="utf-8") if route_path.is_file() else None
+        current_route = _read_route(route_path)
         if previous_route != current_route:
             try:
                 result = docker.run_compose(
@@ -254,6 +298,9 @@ def set_service(context, service: str, running: bool) -> None:
                 raise SettingsError(f"Could not reload Caddy's {service} route.") from exc
             if result.returncode != 0:
                 raise SettingsError(f"Caddy could not reload the {service} route.")
+            # A restart returns before Caddy has loaded its configuration; wait until it
+            # is running and healthy, so a broken route is rolled back instead of left down.
+            wait_for(context, "proxy", True)
 
 
 def apply_changes(context, raw_changes: Any) -> dict[str, Any]:

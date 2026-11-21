@@ -36,7 +36,7 @@ class FakeDocker:
     def run_compose(self, project_dir, args, env_file=None, capture_output=False):
         service = Path(project_dir).name
         self.calls.append((service, list(args)))
-        if args[0] == "up":
+        if args[0] in ("up", "restart"):
             self.running[service] = True
         elif args[0] == "down":
             self.running[service] = False
@@ -183,7 +183,7 @@ def test_field_map_cannot_share_a_hostname_with_enabled_facilmap(project):
     config["services"]["facilmap"].update(enabled=True, hostname="maps.example.org")
     config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
 
-    with pytest.raises(agent_settings.SettingsError, match="Disable FacilMap"):
+    with pytest.raises(agent_settings.SettingsError, match="FacilMap already uses it"):
         agent_settings.build_plan(
             context(root),
             {
@@ -191,6 +191,89 @@ def test_field_map_cannot_share_a_hostname_with_enabled_facilmap(project):
                 "services.field_map.hostname": "maps.example.org",
             },
         )
+
+
+@pytest.mark.parametrize(
+    ("hostname", "owner"),
+    [("community.example.org", "community website"), ("MATRIX.example.org", "Matrix server")],
+)
+def test_app_hostnames_cannot_take_over_the_core_sites(project, hostname, owner):
+    """Two Caddy sites for one host stop Caddy, and with it the website, Matrix and console."""
+    root, _ = project
+    config_path = root / "community-stack.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config["domain"].update(web="community.example.org", matrix="matrix.example.org")
+    config["services"]["librebooking"]["enabled"] = True
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    with pytest.raises(agent_settings.SettingsError, match=f"the {owner} already uses it"):
+        agent_settings.build_plan(context(root), {"services.librebooking.hostname": hostname})
+
+
+def test_an_existing_hostname_clash_does_not_block_unrelated_changes(project):
+    root, _ = project
+    config_path = root / "community-stack.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config["domain"]["web"] = "community.example.org"
+    config["services"]["facilmap"].update(enabled=True, hostname="community.example.org")
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    plan = agent_settings.build_plan(context(root), {"project.timezone": "Europe/Paris"})
+    assert [change["key"] for change in plan["changes"]] == ["project.timezone"]
+
+
+def test_a_route_caddy_rejects_is_restored_and_not_loaded(project, monkeypatch):
+    root, fake = project
+    config_path = root / "community-stack.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config["services"]["facilmap"]["enabled"] = True
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    route = root / "data" / "proxy" / "facilmap.caddy"
+    route.parent.mkdir(parents=True)
+    route.write_text("# FacilMap is disabled; no public route is configured.\n", encoding="utf-8")
+    (root / ".env").write_text(
+        "RESTIC_PASSWORD=unused\nCOMMUNITY_STACK_UID=999\nCOMMUNITY_STACK_GID=993\n"
+        "FACILMAP_DB_PASSWORD=x\nFACILMAP_DB_ROOT_PASSWORD=y\n",
+        encoding="utf-8",
+    )
+    calls = fake.run_compose
+
+    def caddy_rejects(project_dir, args, env_file=None, capture_output=False):
+        if args[:1] == ["run"]:
+            fake.calls.append((Path(project_dir).name, list(args)))
+            return subprocess.CompletedProcess(args, 1, "", "Error: ambiguous site definition")
+        return calls(project_dir, args, env_file, capture_output)
+
+    monkeypatch.setattr(agent_settings.docker, "run_compose", caddy_rejects)
+    with pytest.raises(agent_settings.SettingsError, match="ambiguous site definition"):
+        agent_settings.set_service(context(root), "facilmap", True)
+    assert "disabled" in route.read_text(encoding="utf-8")
+    assert not any(args[:1] in (["up"], ["restart"]) for _, args in fake.calls)
+
+
+def test_caddy_must_come_back_healthy_after_a_route_change(project, monkeypatch):
+    root, fake = project
+    (root / ".env").write_text(
+        "RESTIC_PASSWORD=unused\nCOMMUNITY_STACK_UID=999\nCOMMUNITY_STACK_GID=993\n"
+        "FACILMAP_DB_PASSWORD=x\nFACILMAP_DB_ROOT_PASSWORD=y\n",
+        encoding="utf-8",
+    )
+    waited = []
+    real_wait = agent_settings.wait_for
+    monkeypatch.setattr(
+        agent_settings,
+        "wait_for",
+        lambda ctx, service, running: (waited.append(service), real_wait(ctx, service, running)),
+    )
+    config_path = root / "community-stack.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config["services"]["facilmap"]["enabled"] = True
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    agent_settings.set_service(context(root), "facilmap", True)
+
+    assert ("proxy", ["restart", "caddy"]) in fake.calls
+    assert waited[-1] == "proxy"
 
 
 def test_restic_encryption_needs_restic_on_the_server(project, monkeypatch):
