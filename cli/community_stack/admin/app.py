@@ -835,11 +835,11 @@ def create_app(
     register_continuity(
         app,
         audit=audit,
-        auth_store=auth_store,
         checked_form=checked_form,
         config_path=config_path,
         continuity_service=continuity_service,
         page=page,
+        passwords=passwords,
         publisher=publisher,
         redirect_with=redirect_with,
         render=render,

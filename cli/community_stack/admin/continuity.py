@@ -18,11 +18,11 @@ def register_continuity(
     app: FastAPI,
     *,
     audit: Any,
-    auth_store: Any,
     checked_form: Any,
     config_path: Any,
     continuity_service: Any,
     page: Any,
+    passwords: Any,
     publisher: Any,
     redirect_with: Any,
     render: Any,
@@ -143,9 +143,7 @@ def register_continuity(
     @app.post("/admin/continuity/activate")
     async def continuity_activate(request: Request) -> Response:
         session, form = await checked_form(request, "settings")
-        if not await run_in_threadpool(
-            auth_store.verify_password, session["username"], form.get("password", "")
-        ):
+        if not await passwords.reauth(session["username"], form.get("password", "")):
             raise HTTPException(status_code=403, detail="Password confirmation failed.")
         submitted = await request.form()
         profile, _config = load_community(config_path)
@@ -202,9 +200,7 @@ def register_continuity(
     @app.post("/admin/continuity/deactivate")
     async def continuity_deactivate(request: Request) -> Response:
         session, form = await checked_form(request, "settings")
-        if not await run_in_threadpool(
-            auth_store.verify_password, session["username"], form.get("password", "")
-        ):
+        if not await passwords.reauth(session["username"], form.get("password", "")):
             raise HTTPException(status_code=403, detail="Password confirmation failed.")
         try:
             result = await run_in_threadpool(
@@ -235,9 +231,7 @@ def register_continuity(
     @app.post("/admin/continuity/channel")
     async def continuity_channel_state(request: Request) -> Response:
         session, form = await checked_form(request, "settings")
-        if not await run_in_threadpool(
-            auth_store.verify_password, session["username"], form.get("password", "")
-        ):
+        if not await passwords.reauth(session["username"], form.get("password", "")):
             raise HTTPException(status_code=403, detail="Password confirmation failed.")
         channel = form.get("channel", "")
         status = form.get("status", "")
@@ -304,9 +298,7 @@ def register_continuity(
     @app.post("/admin/continuity/drill/start")
     async def continuity_drill_start(request: Request) -> Response:
         session, form = await checked_form(request, "settings")
-        if not await run_in_threadpool(
-            auth_store.verify_password, session["username"], form.get("password", "")
-        ):
+        if not await passwords.reauth(session["username"], form.get("password", "")):
             raise HTTPException(status_code=403, detail="Password confirmation failed.")
         submitted = await request.form()
         try:
@@ -340,9 +332,7 @@ def register_continuity(
     @app.post("/admin/continuity/drill/review")
     async def continuity_drill_review(request: Request) -> Response:
         session, form = await checked_form(request, "settings")
-        if not await run_in_threadpool(
-            auth_store.verify_password, session["username"], form.get("password", "")
-        ):
+        if not await passwords.reauth(session["username"], form.get("password", "")):
             raise HTTPException(status_code=403, detail="Password confirmation failed.")
         try:
             exercise = await run_in_threadpool(

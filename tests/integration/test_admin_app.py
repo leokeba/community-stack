@@ -621,6 +621,25 @@ def test_continuity_console_reconfirms_password_and_audits_activation_and_deacti
     assert "continuity.deactivated" in actions
 
 
+def test_continuity_password_confirmations_are_rate_limited(tmp_path):
+    client, _feed_dir = make_client(tmp_path)
+    setup_admin(client)
+    csrf_token = extract_csrf(client.get("/admin/continuity/readiness"))
+    paths = ("activate", "deactivate", "channel", "drill/start", "drill/review")
+    codes = [
+        client.post(
+            f"/admin/continuity/{path}", data={"csrf_token": csrf_token, "password": "wrong"}
+        ).status_code
+        for path in paths
+    ]
+    assert codes == [403] * 5
+    limited = client.post(
+        "/admin/continuity/deactivate",
+        data={"csrf_token": csrf_token, "password": "a-long-safe-test-password"},
+    )
+    assert limited.status_code == 429
+
+
 def test_readiness_console_drill_is_labeled_and_never_activates_continuity(tmp_path):
     client, feed_dir = make_client(tmp_path)
     setup_admin(client)
