@@ -24,3 +24,18 @@
     name: docker
     enabled: true
     state: started
+
+- name: Install unattended-upgrades
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+
+- name: Update Docker automatically, like Debian's own packages
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/51unattended-upgrades-docker
+    mode: "0644"
+    content: |
+      // Adds to the origins in 50unattended-upgrades.
+      Unattended-Upgrade::Origins-Pattern {
+              "origin=Docker,label=Docker CE";
+      };

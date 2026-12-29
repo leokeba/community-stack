@@ -1,0 +1,28 @@
+version: 2
+updates:
+  # Only sees literal tags, not versions set through a variable (see docs/operations.md).
+  - package-ecosystem: docker-compose
+    directories: ["/services/*"]
+    schedule:
+      interval: monthly
+    ignore:
+      # A new database major version needs a data migration.
+      - dependency-name: "*postgres*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "*postgis*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "*mariadb*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
