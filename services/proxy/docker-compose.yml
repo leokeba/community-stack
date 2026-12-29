@@ -1,6 +1,6 @@
 services:
   caddy:
-    image: caddy:2.8.4-alpine
+    image: caddy:2.11.9-alpine
     container_name: community_proxy
     restart: unless-stopped
     ports:

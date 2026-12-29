@@ -443,7 +443,7 @@ We pin all container images to explicit upstream releases:
 
 | Service | Upstream Project | Pinned Release | Security Feed |
 |---|---|---|---|
-| Proxy | [caddyserver/caddy](https://github.com/caddyserver/caddy) | `2.8.4-alpine` | GitHub Releases / Advisories |
+| Proxy | [caddyserver/caddy](https://github.com/caddyserver/caddy) | `2.11.9-alpine` | GitHub Releases / Advisories |
 | Homeserver | [matrixdotorg/synapse](https://github.com/element-hq/synapse) | `v1.119.0` | Matrix Security Announcements |
 | Database | [docker-library/postgres](https://github.com/docker-library/postgres) | `16-alpine` | PostgreSQL Release Notes |
 | Web Client | [element-hq/element-web](https://github.com/element-hq/element-web) | `v1.11.70` | Element Web GitHub Releases |

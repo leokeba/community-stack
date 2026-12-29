@@ -25,7 +25,7 @@ Candidate reverse proxies:
    - Dynamic label-based routing, but higher configuration complexity for non-specialist operators.
 
 ## Decision
-We select **Caddy** (`caddy:2.8.4-alpine` pinned version) as the public ingress reverse proxy.
+We select **Caddy** (`caddy:2.11.9-alpine` pinned version) as the public ingress reverse proxy.
 - Automatically handles ACME TLS issuance and renewal.
 - Configured via a single generated `Caddyfile`.
 - Internal services communicate over private Docker networks; only Caddy binds ports 80 and 443 (and 8448 if federation port is directly mapped).

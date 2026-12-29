@@ -30,8 +30,8 @@
         name: "{{ item }}"
         source: pull
       loop:
-        - caddy:2.8.4-alpine
-        - nginx:1.27-alpine
+        - caddy:2.11.9-alpine
+        - nginx:1.30.9-alpine
         - matrixdotorg/synapse:v1.119.0
         - postgres:16-alpine
         - vectorim/element-web:v1.12.33
