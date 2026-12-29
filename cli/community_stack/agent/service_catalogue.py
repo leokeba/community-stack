@@ -38,7 +38,8 @@ class Setting:
     key: str
     label: str  # full name, used in reviews and errors where the service is not obvious
     help: str
-    kind: str  # bool, int, choice, hostname, email, version, git_ref, tile_url or timezone
+    # bool, int, choice, hostname, email, optional_email, version, git_ref, tile_url or timezone
+    kind: str
     default: Any
     choices: tuple[str, ...] = ()
     minimum: int | None = None
@@ -88,7 +89,9 @@ class Setting:
             if not re.fullmatch(r"[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text):
                 raise SettingsError(f"{self.label}: enter a valid public hostname.")
             return text
-        if self.kind == "email":
+        if self.kind == "optional_email" and not text:
+            return ""
+        if self.kind in ("email", "optional_email"):
             if not re.fullmatch(
                 r"[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@[A-Za-z0-9.-]{1,189}\.[A-Za-z]{2,63}",
                 text,
@@ -323,6 +326,28 @@ BACKUPS = ServiceSpec(
     ),
     checks=_backups_checks,
     warnings=_backups_warnings,
+)
+
+ALERTS = ServiceSpec(
+    key="alerts",
+    label="Email alerts",
+    group="Backups",
+    page="backups",
+    intro=(
+        "Sends an email when a check on the Health page goes bad: low disk space, failed "
+        "backups, an expiring certificate or a stopped service. Uses the email connection "
+        "from the Channels page."
+    ),
+    settings=(
+        Setting(
+            "operations.monitoring.alert_email",
+            "Email alerts to",
+            "Leave empty to send none. A first message arrives within about 15 minutes.",
+            "optional_email",
+            "",
+            short="Send alerts to",
+        ),
+    ),
 )
 
 # --- Chat -------------------------------------------------------------------------------
@@ -799,6 +824,7 @@ LIBREBOOKING = ServiceSpec(
 SERVICES: tuple[ServiceSpec, ...] = (
     GENERAL,
     BACKUPS,
+    ALERTS,
     MATRIX,
     ELEMENT,
     WHATSAPP_BRIDGE,

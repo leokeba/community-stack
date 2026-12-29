@@ -142,6 +142,18 @@ def read_state(context) -> dict[str, Any]:
         return {}
 
 
+def alert_state_path(context):
+    return context.project_dir / "data" / "agent" / "alert-state.json"
+
+
+def read_alert_state(context) -> dict[str, Any]:
+    """What the health alerts last reported, and to whom."""
+    try:
+        return json.loads(alert_state_path(context).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 SCHEDULE_HOURS = {"hourly": 1, "daily": 24, "weekly": 168}
 
 
@@ -174,11 +186,29 @@ def backup_check(context) -> dict[str, str]:
     return _check("Backups", OK, details)
 
 
-def health_get(context, params: dict[str, Any]) -> dict[str, Any]:
-    config = yaml.safe_load(context.config_path.read_text(encoding="utf-8")) or {}
+def current_checks(context, config: dict) -> list[dict[str, str]]:
     checks = [disk_check(context), backup_check(context)]
     checks += certificate_checks(config)
     checks += container_checks()
+    return checks
+
+
+def alert_check(context, config: dict) -> list[dict[str, str]]:
+    """Whether alert emails go out; nothing when no address is set."""
+    recipient = config.get("operations", {}).get("monitoring", {}).get("alert_email")
+    if not recipient:
+        return []
+    state = read_alert_state(context)
+    if state.get("last_error"):
+        return [_check("Email alerts", WARNING, state["last_error"])]
+    if state.get("recipient") != recipient:
+        return [_check("Email alerts", OK, f"The first message to {recipient} is on its way.")]
+    return [_check("Email alerts", OK, f"Sent to {recipient}.")]
+
+
+def health_get(context, params: dict[str, Any]) -> dict[str, Any]:
+    config = yaml.safe_load(context.config_path.read_text(encoding="utf-8")) or {}
+    checks = current_checks(context, config) + alert_check(context, config)
     order = {PROBLEM: 0, WARNING: 1, OK: 2}
     worst = min((c["status"] for c in checks), key=order.__getitem__, default=OK)
     return {"overall": worst, "checks": checks}

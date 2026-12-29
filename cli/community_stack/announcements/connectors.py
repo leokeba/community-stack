@@ -28,7 +28,11 @@ from community_stack.announcements.adapters.social import (
     PixelfedAdapter,
 )
 from community_stack.matrix_ids import ROOM_ID
-from community_stack.subscriptions.email_transport import MailgunTransport, SmtpTransport
+from community_stack.subscriptions.email_transport import (
+    EmailTransport,
+    MailgunTransport,
+    SmtpTransport,
+)
 from community_stack.subscriptions.manager import SubscriberManager
 
 TOKEN = re.compile(r"^[^\s]{8,512}$")
@@ -235,33 +239,32 @@ def _validate_email(values: dict[str, str]) -> dict[str, str]:
     }
 
 
+def email_transport(values: dict[str, str]) -> EmailTransport:
+    """The connected email service: Mailgun or an SMTP server."""
+    if values.get("provider") == "mailgun":
+        return MailgunTransport(
+            domain=values["mailgun_domain"],
+            api_key=values["mailgun_api_key"],
+            region=values.get("mailgun_region", "us"),
+        )
+    return SmtpTransport(
+        host=values["host"],
+        port=int(values["port"]),
+        username=values.get("username") or None,
+        password=values.get("password") or None,
+    )
+
+
 def build_email_adapter(
     values: dict[str, str], subscribers: SubscriberManager, unsubscribe_secret: bytes | None
 ) -> EmailNewsletterAdapter:
     """Email to confirmed subscribers through SMTP or Mailgun."""
-    if values.get("provider") == "mailgun":
-        return EmailNewsletterAdapter(
-            subscriber_manager=subscribers,
-            from_address=values["from_address"],
-            public_base_url=values["public_url"],
-            unsubscribe_secret=unsubscribe_secret,
-            transport=MailgunTransport(
-                domain=values["mailgun_domain"],
-                api_key=values["mailgun_api_key"],
-                region=values.get("mailgun_region", "us"),
-            ),
-        )
     return EmailNewsletterAdapter(
         subscriber_manager=subscribers,
         from_address=values["from_address"],
         public_base_url=values["public_url"],
         unsubscribe_secret=unsubscribe_secret,
-        transport=SmtpTransport(
-            host=values["host"],
-            port=int(values["port"]),
-            username=values.get("username") or None,
-            password=values.get("password") or None,
-        ),
+        transport=email_transport(values),
     )
 
 

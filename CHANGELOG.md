@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Email alerts: the control agent writes to an address set on the Backups page when a Health check goes bad (disk space, backups, certificates, stopped services), and when it recovers.
+- Dependabot checks container images, Python packages and GitHub Actions every month, and the Ansible `docker` role keeps Docker updated automatically.
 - Bridges: link a chat to an existing Matrix room instead of letting the bridge create one, move a chat to another room, unlink a room (keeping it for its Matrix members), create a room for a chat the bridge has seen, turn relay on or off, and refresh a room from the remote network. Works the same for WhatsApp, Signal and Messenger.
 - Bridges: a **Needs attention** list with repairs for links to deleted rooms and rooms the bot is still in but no chat uses; restart the bridge and open a new bot chat from its page.
 - WhatsApp: add a group from its invite link straight into an existing room; relay is turned on automatically.

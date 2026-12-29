@@ -99,3 +99,4 @@ operations:
     storage_path: "./backups"
   monitoring:
     enabled: true
+    alert_email: "" # who gets an email when a health check goes bad; empty sends none

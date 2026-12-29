@@ -348,6 +348,14 @@ credentials, bearer tokens and Telegram bot tokens are replaced with
 `[REDACTED]`; logs can still contain IP addresses and account names, which is
 why the page is limited to owners and admins.
 
+Nobody has to watch that page: set an address under **Email alerts** on the
+**Backups** page (`operations.monitoring.alert_email`) and the agent runs the
+same checks every 15 minutes. It writes when a check has been bad twice in a
+row, when a warning becomes a problem, and when it is back to normal. Alerts use
+the email connection from the Channels page, and the first message confirms that
+they arrive. If one cannot be sent, the Health page says so. The agent runs on
+the server, so it cannot report that the whole server is down.
+
 ### Services and settings
 
 With the control agent installed, owners and admins change settings in the
@@ -439,6 +447,15 @@ take a backup, update the repository, then run
 without pulling an application image from a registry.
 
 ### Upstream Software Release Tracking
+Debian and Docker packages on the host are updated automatically by
+`unattended-upgrades` (the Ansible `docker` role sets this up). A Docker update
+restarts every container, which takes the services down for under a minute.
+
+Dependabot opens monthly pull requests for new container images, Python
+packages and GitHub Actions (`.github/dependabot.yml`). It cannot see versions
+that come from a variable: check Vikunja, FacilMap, LibreBooking, Field Map and
+their databases by hand. Read the release notes before merging, then deploy.
+
 We pin all container images to explicit upstream releases:
 
 | Service | Upstream Project | Pinned Release | Security Feed |

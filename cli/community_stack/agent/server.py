@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from community_stack.admin.store import account_password_matches, can, read_account
-from community_stack.agent import backups
+from community_stack.agent import alerts, backups
 from community_stack.agent.operations import (
     CATALOG,
     DANGEROUS,
@@ -250,6 +250,7 @@ def serve(
     service = AgentService(context)
     if run_scheduler:
         backups.BackupScheduler(service).start()
+        alerts.AlertMonitor(context).start()
     with AgentSocketServer(path, service, allowed_uids, socket_gid) as server:
         logger.info("Control agent listening on %s", path)
         server.serve_forever()

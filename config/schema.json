@@ -650,6 +650,9 @@
           "properties": {
             "enabled": {
               "type": "boolean"
+            },
+            "alert_email": {
+              "type": "string"
             }
           }
         }

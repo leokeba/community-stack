@@ -16,6 +16,8 @@
 </select>
 {% elif setting.kind == "int" %}
 <input id="{{ setting.field_id }}" name="setting:{{ setting.key }}" type="number" min="{{ setting.minimum }}" max="{{ setting.maximum }}" value="{{ value }}" required>
+{% elif setting.kind == "optional_email" %}
+<input id="{{ setting.field_id }}" name="setting:{{ setting.key }}" type="email" value="{{ value }}">
 {% elif setting.kind == "email" %}
 <input id="{{ setting.field_id }}" name="setting:{{ setting.key }}" type="email" value="{{ value }}" required>
 {% elif setting.kind == "timezone" %}
