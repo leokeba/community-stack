@@ -566,8 +566,20 @@ class BackupEngine:
         )
         warnings = []
         retention_days = int(self.backups_cfg.get("retention_days", 14))
+        # Every snapshot is staged in its own folder. By default restic applies retention per
+        # host and path, which would make each snapshot the newest of its own group and keep
+        # it forever, so group by host only.
         forget = self._restic(
-            ["forget", "--tag", RESTIC_TAG, "--keep-within", f"{retention_days}d", "--prune"],
+            [
+                "forget",
+                "--tag",
+                RESTIC_TAG,
+                "--group-by",
+                "host",
+                "--keep-within",
+                f"{retention_days}d",
+                "--prune",
+            ],
             env,
         )
         if forget.returncode != 0:

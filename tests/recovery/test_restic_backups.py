@@ -2,6 +2,9 @@
 
 import os
 import shutil
+import subprocess
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -74,6 +77,49 @@ def test_restic_verify_and_restore_pick_a_named_snapshot(tmp_path):
     ok, messages = engine.verify_backup(snapshot_id="snap_19990101")
     assert not ok
     assert "not found" in messages[0]
+
+
+def _age_snapshots(engine, monkeypatch, days: int) -> None:
+    """Make the next ``restic backup`` record its snapshot as ``days`` old."""
+    original = BackupEngine._restic
+    old = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+
+    def backdated(self, args, env):
+        if args[0] == "backup":
+            args = [args[0], "--time", old, *args[1:]]
+        return original(self, args, env)
+
+    monkeypatch.setattr(engine, "_restic", backdated.__get__(engine))
+
+
+@needs_restic
+def test_restic_retention_removes_old_snapshots(tmp_path, monkeypatch):
+    engine = make_project(tmp_path)
+    with monkeypatch.context() as patch:
+        _age_snapshots(engine, patch, days=400)
+        old = engine.create_snapshot()
+    time.sleep(1.1)  # snapshot IDs have one-second resolution
+    new = engine.create_snapshot()
+
+    assert engine.verify_backup(snapshot_id=new.id)[0]
+    assert not engine.verify_backup(snapshot_id=old.id)[0]
+
+
+def test_restic_retention_ignores_the_unique_staging_path(tmp_path, monkeypatch):
+    """Grouping by path (restic's default) would keep every snapshot forever."""
+    engine = make_project(tmp_path)
+    calls = []
+
+    def fake_restic(args, env):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(shutil, "which", lambda name, *args, **kwargs: f"/usr/bin/{name}")
+    monkeypatch.setattr(engine, "_restic", fake_restic)
+    engine._store_in_restic(tmp_path / "staging", "snap_test", "now", 0, False)
+
+    forget = next(args for args in calls if args[0] == "forget")
+    assert forget[forget.index("--group-by") + 1] == "host"
 
 
 def test_restic_env_carries_only_backup_settings(tmp_path):

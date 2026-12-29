@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The unused `WhatsAppBridgeManager` (`mode`, `mapped_rooms`).
 
 ### Fixed
+- Backups: encrypted (restic) backups older than the retention period are now deleted. They were kept forever, which slowly filled the disk.
 - Announcements to bridged groups are sent as `m.text`. They were sent as `m.notice`, which the WhatsApp and Signal bridges drop (`bridge_notices: false`), so they never reached the group.
 - Safe Mode: a protected room whose membership cannot be read when Safe Mode is turned on is kept and retried, so the account is reported PARTIAL instead of fully suspended while still in that room.
 - Safe Mode: `!safe on` works while a restore is unfinished, instead of being refused until every invitation succeeds.
