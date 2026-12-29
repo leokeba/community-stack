@@ -365,8 +365,10 @@ if missing_imports:
 PY
 
 caddy_backup="$project_dir/backups/Caddyfile.before-$deploy_id"
-if ! "${compose_proxy[@]}" run --rm --no-deps --entrypoint caddy caddy \
-    validate --config /etc/caddy/Caddyfile --adapter caddyfile; then
+# This script arrives on stdin. Without </dev/null, "compose run" would read the rest of it,
+# and the steps below, such as recreating Caddy, would be skipped without an error.
+if ! "${compose_proxy[@]}" run -T --rm --no-deps --entrypoint caddy caddy \
+    validate --config /etc/caddy/Caddyfile --adapter caddyfile </dev/null; then
     sudo -n -u community install -m 0644 "$caddy_backup" \
         "$project_dir/services/proxy/Caddyfile"
     exit 1

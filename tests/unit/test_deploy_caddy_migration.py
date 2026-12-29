@@ -73,3 +73,9 @@ http://localhost, http://127.0.0.1 {
     assert (project_dir / "backups/Caddyfile.before-test-deploy").read_text(
         encoding="utf-8"
     ) == original
+
+
+def test_caddy_validation_does_not_swallow_the_rest_of_the_remote_script():
+    script = Path("scripts/deploy-vps.sh").read_text(encoding="utf-8")
+    command = script.split('"${compose_proxy[@]}" run ', 1)[1].split("; then", 1)[0]
+    assert command.endswith("</dev/null")
