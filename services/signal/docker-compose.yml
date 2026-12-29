@@ -3,7 +3,7 @@
 # reachable only on signal_net, which it shares with the announcements service.
 services:
   signal:
-    image: bbernhard/signal-cli-rest-api:0.101
+    image: bbernhard/signal-cli-rest-api:0.102
     container_name: community_signal
     restart: unless-stopped
     environment:
